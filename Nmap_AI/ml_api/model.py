@@ -6,6 +6,8 @@ A NetAnomalyModel holds everything needed to score traffic:
   * a LightGBM classifier (which known attack type is this?)
   * a probability calibrator (so "80% confident" really means about 80%)
   * an Isolation Forest trained only on normal traffic (is this unusual?)
+  * an alert threshold: a connection is only called Normal when the classifier is
+    very sure, so new attack types that look "a bit normal" still raise an alert
   * plain-English explanations for each alert
 """
 from __future__ import annotations
@@ -16,7 +18,7 @@ import pandas as pd
 from features import (ALL_FEATURES, CATEGORICAL_FEATURES, FEATURE_DESCRIPTIONS,
                       NUMERIC_FEATURES)
 
-MODEL_FORMAT_VERSION = 2
+MODEL_FORMAT_VERSION = 3
 RATE_FEATURES = {f for f in NUMERIC_FEATURES if f.endswith('_rate')}
 
 
@@ -36,7 +38,7 @@ class NetAnomalyModel:
     """Everything the scorer needs, saved together in one joblib file."""
 
     def __init__(self, preprocessor, classifier, calibrator, anomaly_detector,
-                 anomaly_threshold, normal_profile, metadata):
+                 anomaly_threshold, normal_profile, metadata, normal_margin_threshold=None):
         self.format_version = MODEL_FORMAT_VERSION
         self.features = list(ALL_FEATURES)
         self.preprocessor = preprocessor
@@ -46,6 +48,9 @@ class NetAnomalyModel:
         self.anomaly_threshold = float(anomaly_threshold)
         self.normal_profile = normal_profile  # {'median': {...}, 'scale': {...}}
         self.metadata = metadata
+        # Call a row Normal only if its Normal margin (see normal_margin) is at least this.
+        # None means plain argmax.
+        self.normal_margin_threshold = None if normal_margin_threshold is None else float(normal_margin_threshold)
         self.classes = [str(c) for c in calibrator.classes_]
         # map every encoded column back to the original feature name
         names = list(preprocessor.get_feature_names_out())
@@ -71,11 +76,27 @@ class NetAnomalyModel:
     def transform(self, X):
         return self.preprocessor.transform(self.check_features(X))
 
+    def normal_margin(self, Xt) -> np.ndarray:
+        """How much more the classifier believes "Normal" than all attack classes together.
+
+        Log-odds of P(Normal) against P(any attack), from the raw LightGBM scores, so it does
+        not round off to 1.0 the way probabilities do near certainty."""
+        raw = np.asarray(self.classifier.predict(Xt, raw_score=True), dtype=float)
+        classes = [str(c) for c in self.classifier.classes_]
+        return normal_margin_from_raw(raw, classes.index('Normal'))
+
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
         """Return label, confidence, anomaly score and flag for each row."""
         Xt = self.transform(X)
         proba = self.calibrator.predict_proba(Xt)
         idx = proba.argmax(axis=1)
+        if self.normal_margin_threshold is not None and 'Normal' in self.classes:
+            ni = self.classes.index('Normal')
+            not_sure = (idx == ni) & (self.normal_margin(Xt) < self.normal_margin_threshold)
+            if not_sure.any():
+                attack_proba = proba.copy()
+                attack_proba[:, ni] = -1.0
+                idx = np.where(not_sure, attack_proba.argmax(axis=1), idx)
         labels = np.array(self.classes)[idx]
         anomaly_score = -self.anomaly_detector.score_samples(Xt)
         out = pd.DataFrame({
@@ -143,8 +164,18 @@ class NetAnomalyModel:
             'classes': self.classes,
             'n_features': len(self.features),
             'test_metrics': m.get('test_summary'),
+            'normal_margin_threshold': self.normal_margin_threshold,
             'anomaly_baseline': m.get('anomaly_baseline'),
         }
+
+
+def normal_margin_from_raw(raw: np.ndarray, normal_index: int) -> np.ndarray:
+    """log P(Normal) - log P(any attack), from raw multiclass scores (softmax logits)."""
+    raw = np.asarray(raw, dtype=float)
+    others = np.delete(raw, normal_index, axis=1)
+    top = others.max(axis=1, keepdims=True)
+    lse = top[:, 0] + np.log(np.exp(others - top).sum(axis=1))
+    return raw[:, normal_index] - lse
 
 
 def robust_profile(X_num: pd.DataFrame):

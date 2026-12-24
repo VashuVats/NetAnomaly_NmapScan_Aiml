@@ -117,7 +117,7 @@ pip install -r requirements.txt
 ### 4. Model
 
 A trained model is already in `Nmap_AI/ml_api/models/netanomaly_model.joblib`.
-If pip installed different scikit-learn or LightGBM versions, retrain it once (about 30 seconds):
+If pip installed different scikit-learn or LightGBM versions, retrain it once (about a minute):
 
 ```bash
 cd Nmap_AI/ml_api

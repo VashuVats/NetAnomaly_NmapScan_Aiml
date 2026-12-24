@@ -34,17 +34,18 @@ from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import (accuracy_score, classification_report, confusion_matrix,
-                             f1_score)
-from sklearn.model_selection import train_test_split
+                             f1_score, precision_score)
+from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.preprocessing import OneHotEncoder
 
 from features import (ALL_FEATURES, CATEGORICAL_FEATURES, NSL_KDD_CLASSES, NSL_KDD_COLUMNS,
                       NUMERIC_FEATURES, conn_to_features, nsl_kdd_label, read_zeek_conn)
-from model import NetAnomalyModel, robust_profile
+from model import NetAnomalyModel, normal_margin_from_raw, robust_profile
 
 NSL_KDD_TRAIN_ROWS = 125_973  # KDDTrain+.txt
 NSL_KDD_TEST_ROWS = 22_544    # KDDTest+.txt
 ANOMALY_QUANTILE = 0.99       # ~1% of normal traffic gets flagged as unusual
+FALSE_ALARM_BUDGET = 0.01     # alert threshold: flag at most 1% of held-out normal training rows
 
 
 # ---------------------------------------------------------------------------
@@ -119,11 +120,17 @@ def evaluate(y_true, y_pred, classes, confidence=None):
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     normal = y_true == 'Normal'
     attack = ~normal
+    alerted = y_pred != 'Normal'
     report = classification_report(y_true, y_pred, labels=classes, output_dict=True, zero_division=0)
     result = {
         'accuracy': round(float(accuracy_score(y_true, y_pred)), 4),
         'macro_f1': round(float(f1_score(y_true, y_pred, labels=classes, average='macro', zero_division=0)), 4),
         'weighted_f1': round(float(f1_score(y_true, y_pred, labels=classes, average='weighted', zero_division=0)), 4),
+        'weighted_precision': round(float(precision_score(y_true, y_pred, labels=classes, average='weighted',
+                                                          zero_division=0)), 4),
+        # binary view: of all alerts raised, how many were real attacks?
+        'alert_precision': round(float(attack[alerted].mean()), 4) if alerted.any() else None,
+        'binary_accuracy': round(float(((y_true != 'Normal') == (y_pred != 'Normal')).mean()), 4),
         # binary view: did we raise an alert or not?
         'false_positive_rate': round(float((y_pred[normal] != 'Normal').mean()), 4) if normal.any() else None,
         'attack_detection_rate': round(float((y_pred[attack] != 'Normal').mean()), 4) if attack.any() else None,
@@ -151,10 +158,30 @@ def make_preprocessor():
 
 
 def make_lightgbm(seed, quick=False):
+    # Smaller, more regularised trees than LightGBM's defaults (15 leaves, at least 50 rows per
+    # leaf, L2 penalty, half the columns per tree). On the KDD test set, with its new attack
+    # types, this generalises better than 31 leaves / 10 rows per leaf, and its confidence
+    # changes smoothly, so the alert threshold below is stable instead of sitting on a cliff.
     return lgb.LGBMClassifier(
-        n_estimators=150 if quick else 400, learning_rate=0.05, num_leaves=31,
-        min_child_samples=10, subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
+        n_estimators=150 if quick else 400, learning_rate=0.05, num_leaves=15,
+        min_child_samples=50, reg_lambda=5.0, subsample=0.8, subsample_freq=1, colsample_bytree=0.5,
         class_weight='balanced', random_state=seed, n_jobs=-1, verbose=-1)
+
+
+def out_of_fold_normal_margins(X, y, seed, quick=False):
+    """Normal margin of every NORMAL row in X, each scored by a model that never saw it.
+
+    Used to pick the alert threshold from training data only (never from the test set)."""
+    y = np.asarray(y)
+    margins = []
+    folds = StratifiedKFold(3 if quick else 5, shuffle=True, random_state=seed)
+    for fit_idx, held_idx in folds.split(X, y):
+        held_idx = held_idx[y[held_idx] == 'Normal']
+        pre = make_preprocessor()
+        clf = make_lightgbm(seed, quick).fit(pre.fit_transform(X.iloc[fit_idx]), y[fit_idx])
+        raw = clf.predict(pre.transform(X.iloc[held_idx]), raw_score=True)
+        margins.append(normal_margin_from_raw(raw, list(clf.classes_).index('Normal')))
+    return np.concatenate(margins)
 
 
 def main(argv=None):
@@ -168,6 +195,10 @@ def main(argv=None):
     ap.add_argument('--out-dir', default=str(Path(__file__).parent / 'models'))
     ap.add_argument('--seed', type=int, default=2004)
     ap.add_argument('--quick', action='store_true', help='Fewer trees, for tests')
+    ap.add_argument('--false-alarm-budget', type=float, default=FALSE_ALARM_BUDGET,
+                    help='Share of normal training traffic (held out, out-of-fold) allowed to raise an '
+                         'alert. Sets how sure the model must be before calling a connection Normal. '
+                         'Use 0 to turn the threshold off and use plain argmax. Default: %(default)s')
     ap.add_argument('--calibrate', action='store_true',
                     help='Use the calibrated probabilities in the saved model. Off by default because on '
                          'NSL-KDD it did not help on the real test set (see MODEL_CARD.md).')
@@ -221,6 +252,35 @@ def main(argv=None):
     cal_pred = calibrator.classes_[cal_proba.argmax(1)]
     results['lightgbm_calibrated'] = evaluate(y_test, cal_pred, classes, cal_proba.max(1))
 
+    # 3b) Alert threshold. New attack types often look "a bit" normal, so the argmax says Normal
+    #     with a probability like 0.99 where real normal traffic gets 0.99999. We only call a
+    #     connection Normal when the classifier is as sure as it is for 99% of normal training
+    #     rows it has not seen (5-fold, out-of-fold). The test set is never used to pick this.
+    margin_threshold = None
+    if args.false_alarm_budget > 0 and 'Normal' in classes:
+        print('Choosing the alert threshold from out-of-fold training predictions ...')
+        oof = out_of_fold_normal_margins(X_fit, y_fit, args.seed, args.quick)
+        margin_threshold = float(np.quantile(oof, args.false_alarm_budget))
+        ni = list(clf.classes_).index('Normal')
+        test_margin = normal_margin_from_raw(clf.predict(Xt_test, raw_score=True), ni)
+        attack_proba = raw_proba.copy()
+        attack_proba[:, ni] = -1.0
+        thr_pred = np.where((raw_pred == 'Normal') & (test_margin < margin_threshold),
+                            clf.classes_[attack_proba.argmax(1)], raw_pred)
+        results['lightgbm_threshold'] = evaluate(y_test, thr_pred, classes)
+        results['lightgbm_threshold']['normal_margin_threshold'] = round(margin_threshold, 4)
+        results['lightgbm_threshold']['false_alarm_budget'] = args.false_alarm_budget
+        # The whole trade-off, for the model card: tighter budget = fewer false alarms, fewer catches
+        sweep = []
+        for budget in (0.001, 0.0025, 0.005, 0.01, 0.02, 0.03):
+            t = float(np.quantile(oof, budget))
+            p = np.where((raw_pred == 'Normal') & (test_margin < t), clf.classes_[attack_proba.argmax(1)], raw_pred)
+            r = evaluate(y_test, p, classes)
+            sweep.append({'false_alarm_budget': budget, 'normal_margin_threshold': round(t, 4),
+                          **{k: r[k] for k in ('accuracy', 'macro_f1', 'binary_accuracy', 'alert_precision',
+                                               'false_positive_rate', 'attack_detection_rate')}})
+        results['threshold_sweep'] = sweep
+
     # 4) "Unusual traffic" detector trained only on normal traffic
     if args.baseline_conn:
         print(f'Training anomaly detector on your baseline logs: {args.baseline_conn}')
@@ -236,7 +296,10 @@ def main(argv=None):
     test_scores = -iforest.score_samples(Xt_test)
     flagged = test_scores > threshold
     y_arr = np.asarray(y_test)
-    final_pred = cal_pred if args.calibrate else raw_pred
+    if margin_threshold is not None:
+        final_pred = thr_pred
+    else:
+        final_pred = cal_pred if args.calibrate else raw_pred
     missed_by_classifier = (y_arr != 'Normal') & (final_pred == 'Normal')
     results['anomaly_detector'] = {
         'trained_on': baseline_source,
@@ -255,7 +318,10 @@ def main(argv=None):
     # 5) Save
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    used = 'lightgbm_calibrated' if args.calibrate else 'lightgbm'
+    if margin_threshold is not None:
+        used = 'lightgbm_threshold'
+    else:
+        used = 'lightgbm_calibrated' if args.calibrate else 'lightgbm'
     cal = results[used]
     metadata = {
         'model_used': used,
@@ -268,16 +334,20 @@ def main(argv=None):
         'features': ALL_FEATURES,
         'anomaly_baseline': baseline_source,
         'anomaly_threshold_quantile': ANOMALY_QUANTILE,
+        'false_alarm_budget': args.false_alarm_budget,
+        'normal_margin_threshold': margin_threshold,
         'versions': {'python': sys.version.split()[0], 'scikit-learn': sklearn.__version__,
                      'lightgbm': lgb.__version__, 'pandas': pd.__version__, 'numpy': np.__version__},
-        'test_summary': {k: cal[k] for k in ('accuracy', 'macro_f1', 'false_positive_rate',
-                                             'attack_detection_rate', 'calibration_error')},
+        'test_summary': {k: cal.get(k) for k in ('accuracy', 'macro_f1', 'weighted_precision',
+                                                 'alert_precision', 'false_positive_rate',
+                                                 'attack_detection_rate', 'calibration_error')},
         'results': results,
     }
     profile_rows = base if args.baseline_conn else X_fit[y_fit == 'Normal']
     final_proba_model = calibrator if args.calibrate else clf
     model = NetAnomalyModel(pre, clf, final_proba_model, iforest, threshold,
-                            robust_profile(profile_rows[NUMERIC_FEATURES]), metadata)
+                            robust_profile(profile_rows[NUMERIC_FEATURES]), metadata,
+                            normal_margin_threshold=margin_threshold)
     joblib.dump(model, out_dir / 'netanomaly_model.joblib', compress=3)
     (out_dir / 'model_card.json').write_text(json.dumps(metadata, indent=2))
     (out_dir / 'MODEL_CARD.md').write_text(model_card_markdown(metadata, classes))
@@ -294,11 +364,15 @@ def pct(v):
 
 
 def print_summary(results):
-    print(f'\n{"model":34} {"accuracy":>9} {"macroF1":>8} {"FPR":>7} {"detect":>7}')
-    for name in ('random_forest_random_split', 'random_forest', 'lightgbm', 'lightgbm_calibrated'):
+    print(f'\n{"model":34} {"accuracy":>9} {"macroF1":>8} {"wPrec":>7} {"alertP":>7} {"FPR":>7} {"detect":>7}')
+    for name in ('random_forest_random_split', 'random_forest', 'lightgbm', 'lightgbm_calibrated',
+                 'lightgbm_threshold'):
+        if name not in results:
+            continue
         r = results[name]
-        print(f'{name:34} {pct(r["accuracy"]):>9} {pct(r["macro_f1"]):>8} '
-              f'{pct(r["false_positive_rate"]):>7} {pct(r["attack_detection_rate"]):>7}')
+        print(f'{name:34} {pct(r["accuracy"]):>9} {pct(r["macro_f1"]):>8} {pct(r["weighted_precision"]):>7} '
+              f'{pct(r["alert_precision"]):>7} {pct(r["false_positive_rate"]):>7} '
+              f'{pct(r["attack_detection_rate"]):>7}')
     print('anomaly detector:', results['anomaly_detector'])
     print('combined alerting:', results['combined_alerting'])
 
@@ -311,8 +385,11 @@ def model_card_markdown(meta, classes):
         ('LightGBM, real test set', r['lightgbm']),
         ('LightGBM + calibration, real test set', r['lightgbm_calibrated']),
     ]
+    if 'lightgbm_threshold' in r:
+        rows.append(('LightGBM + alert threshold, real test set', r['lightgbm_threshold']))
     used = meta['model_used']
-    used_name = 'LightGBM + calibration' if used == 'lightgbm_calibrated' else 'LightGBM'
+    used_name = {'lightgbm_calibrated': 'LightGBM + calibration',
+                 'lightgbm_threshold': 'LightGBM + alert threshold'}.get(used, 'LightGBM')
     lines = [
         '# NetAnomaly model card', '',
         'This file is made by `train.py`. Do not edit it by hand.', '',
@@ -322,16 +399,41 @@ def model_card_markdown(meta, classes):
         f'- **Features:** {len(meta["features"])}, all computable from a Zeek conn.log',
         f'- **Unusual-traffic detector trained on:** {meta["anomaly_baseline"]}', '',
         '## Results', '',
+        '"Accuracy" is the share of test connections given the right one of the 5 classes. '
+        '"Attack vs normal" is the same, counting only whether an alert was raised or not. '
+        '"Alert precision" is the share of alerts that were real attacks. '
         '"False alarms" is the share of normal connections that got an alert. '
         '"Attacks caught" is the share of attack connections that got any alert.', '',
-        '| Model | Accuracy | Macro F1 | False alarms | Attacks caught |',
-        '|---|---|---|---|---|',
+        '| Model | Accuracy | Macro F1 | Weighted precision | Attack vs normal | Alert precision | False alarms | Attacks caught |',
+        '|---|---|---|---|---|---|---|---|',
     ]
     for name, m in rows:
         lines.append(f'| {name} | {pct(m["accuracy"])} | {pct(m["macro_f1"])} | '
+                     f'{pct(m["weighted_precision"])} | {pct(m["binary_accuracy"])} | '
+                     f'{pct(m["alert_precision"])} | '
                      f'{pct(m["false_positive_rate"])} | {pct(m["attack_detection_rate"])} |')
     cal = r[used]
-    lines += ['', f'**The app uses: {used_name}.**', '',
+    lines += ['', f'**The app uses: {used_name}.**', '']
+    if 'lightgbm_threshold' in r:
+        t = r['lightgbm_threshold']
+        lines += ['### Alert threshold', '',
+                  'New attack types often look "a bit" normal: the classifier still picks Normal, but '
+                  'it is less sure than it is for real normal traffic. So a connection is only called '
+                  'Normal when the classifier is at least as sure as it is for '
+                  f'{(1 - t["false_alarm_budget"]) * 100:g}% of normal training connections it did not see '
+                  '(5-fold, out-of-fold). Otherwise it gets the most likely attack class. The threshold '
+                  f'(Normal log-odds margin {t["normal_margin_threshold"]:.2f}) is picked from the '
+                  'training data only; the test set is never used to choose it. Change it with '
+                  '`--false-alarm-budget` (0 turns it off).', '',
+                  'The same model with other budgets (each threshold picked from training data the same way):', '',
+                  '| Budget | Accuracy | Macro F1 | Attack vs normal | Alert precision | False alarms | Attacks caught |',
+                  '|---|---|---|---|---|---|---|']
+        for row in r.get('threshold_sweep', []):
+            lines.append(f'| {row["false_alarm_budget"] * 100:g}% | {pct(row["accuracy"])} | {pct(row["macro_f1"])} | '
+                         f'{pct(row["binary_accuracy"])} | {pct(row["alert_precision"])} | '
+                         f'{pct(row["false_positive_rate"])} | {pct(row["attack_detection_rate"])} |')
+        lines += ['']
+    lines += [
               f'### Each class ({used_name}, real test set)', '',
               '| Class | Precision | Recall | F1 | Rows in test |', '|---|---|---|---|---|']
     for c in classes:

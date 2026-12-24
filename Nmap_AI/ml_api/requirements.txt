@@ -5,7 +5,7 @@ numpy>=1.24
 pandas>=2.0
 scikit-learn>=1.6,<2
 lightgbm>=4.0
-# The model in models/ was trained with scikit-learn 1.9.1 and lightgbm 4.7.0.
-# If pip gives you other versions, retrain once (about 30 seconds):
+# The model in models/ was trained with scikit-learn 1.10.0 and lightgbm 4.7.0.
+# If pip gives you other versions, retrain once (about a minute):
 #   python train.py --dataset nslkdd --data ../../KDD+.txt
 # Optional: "pip install pyarrow" to read UWF-ZeekData22 parquet files.

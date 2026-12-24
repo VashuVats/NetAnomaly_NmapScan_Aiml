@@ -97,6 +97,9 @@ def test_train_quick_runs(tmp_path):
     r = meta['results']
     assert r['random_forest_random_split']['accuracy'] > 0.95
     assert 0.6 < r['lightgbm']['accuracy'] < 0.95
+    # the alert threshold is picked from training data and should catch more attacks
+    assert meta['model_used'] == 'lightgbm_threshold'
+    assert r['lightgbm_threshold']['attack_detection_rate'] > r['lightgbm']['attack_detection_rate']
 
 
 def test_uwf_loader_on_uwf_style_columns(tmp_path):
@@ -117,3 +120,28 @@ def test_uwf_loader_on_uwf_style_columns(tmp_path):
     assert set(y_train) == {'Normal', 'Reconnaissance', 'Impact'}
     assert len(X_train) + len(X_test) == 1000
     assert 'UWF' in note
+
+
+def test_normal_margin_matches_softmax():
+    import numpy as np
+    from model import normal_margin_from_raw
+    raw = np.array([[2.0, 0.5, -1.0], [-3.0, 1.0, 0.0]])
+    p = np.exp(raw) / np.exp(raw).sum(1, keepdims=True)
+    expected = np.log(p[:, 0]) - np.log(1 - p[:, 0])
+    assert np.allclose(normal_margin_from_raw(raw, 0), expected)
+
+
+def test_alert_threshold_only_turns_normal_into_attack(model):
+    """The threshold may move a row from Normal to an attack class, never the other way."""
+    from features import conn_to_features, read_zeek_conn
+    feats = conn_to_features(read_zeek_conn(SAMPLE))
+    assert model.normal_margin_threshold is not None
+    with_thr = model.predict(feats)['predicted_label']
+    saved, model.normal_margin_threshold = model.normal_margin_threshold, None
+    try:
+        argmax = model.predict(feats)['predicted_label']
+    finally:
+        model.normal_margin_threshold = saved
+    changed = with_thr != argmax
+    assert (argmax[changed] == 'Normal').all()
+    assert (with_thr[changed] != 'Normal').all()

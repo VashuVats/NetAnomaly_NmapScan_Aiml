@@ -1,10 +1,10 @@
 {
-  "model_used": "lightgbm",
+  "model_used": "lightgbm_threshold",
   "name": "NetAnomaly LightGBM + Isolation Forest",
   "dataset": "nslkdd",
   "data_file": "KDD+.txt",
   "split": "Official split: the first 125,973 rows of KDD+.txt are KDDTrain+ (training), the last 22,544 rows are KDDTest+ (testing).",
-  "trained_at": "2026-11-13 09:51:06",
+  "trained_at": "2026-12-24 20:30:41",
   "train_rows": 125973,
   "test_rows": 22544,
   "features": [
@@ -37,25 +37,32 @@
   ],
   "anomaly_baseline": "53,874 normal connections from the training data",
   "anomaly_threshold_quantile": 0.99,
+  "false_alarm_budget": 0.01,
+  "normal_margin_threshold": 2.998501652728601,
   "versions": {
     "python": "3.13.18",
-    "scikit-learn": "1.9.1",
+    "scikit-learn": "1.10.0",
     "lightgbm": "4.7.0",
-    "pandas": "3.1.1",
-    "numpy": "2.5.4"
+    "pandas": "3.1.2",
+    "numpy": "2.5.5"
   },
   "test_summary": {
-    "accuracy": 0.7724,
-    "macro_f1": 0.542,
-    "false_positive_rate": 0.0292,
-    "attack_detection_rate": 0.6455,
-    "calibration_error": 0.2157
+    "accuracy": 0.8276,
+    "macro_f1": 0.6456,
+    "weighted_precision": 0.8496,
+    "alert_precision": 0.9655,
+    "false_positive_rate": 0.0372,
+    "attack_detection_rate": 0.788,
+    "calibration_error": null
   },
   "results": {
     "random_forest": {
       "accuracy": 0.7612,
       "macro_f1": 0.5185,
       "weighted_f1": 0.7246,
+      "weighted_precision": 0.8207,
+      "alert_precision": 0.9691,
+      "binary_accuracy": 0.7724,
       "false_positive_rate": 0.0262,
       "attack_detection_rate": 0.62,
       "per_class": {
@@ -141,6 +148,9 @@
       "accuracy": 0.9988,
       "macro_f1": 0.849,
       "weighted_f1": 0.9987,
+      "weighted_precision": 0.9986,
+      "alert_precision": 0.9992,
+      "binary_accuracy": 0.9989,
       "false_positive_rate": 0.0007,
       "attack_detection_rate": 0.9984,
       "per_class": {
@@ -223,126 +233,43 @@
       }
     },
     "lightgbm": {
-      "accuracy": 0.7724,
-      "macro_f1": 0.542,
-      "weighted_f1": 0.7372,
-      "false_positive_rate": 0.0292,
-      "attack_detection_rate": 0.6455,
+      "accuracy": 0.7909,
+      "macro_f1": 0.5848,
+      "weighted_f1": 0.7648,
+      "weighted_precision": 0.8337,
+      "alert_precision": 0.9692,
+      "binary_accuracy": 0.8072,
+      "false_positive_rate": 0.0287,
+      "attack_detection_rate": 0.6831,
       "per_class": {
         "Normal": {
-          "precision": 0.6745,
-          "recall": 0.9708,
-          "f1": 0.796,
-          "support": 9711
-        },
-        "DoS": {
-          "precision": 0.9628,
-          "recall": 0.8262,
-          "f1": 0.8893,
-          "support": 7458
-        },
-        "Probe": {
-          "precision": 0.821,
-          "recall": 0.6344,
-          "f1": 0.7158,
-          "support": 2421
-        },
-        "R2L": {
-          "precision": 0.9928,
-          "recall": 0.0999,
-          "f1": 0.1815,
-          "support": 2754
-        },
-        "U2R": {
-          "precision": 0.7,
-          "recall": 0.07,
-          "f1": 0.1273,
-          "support": 200
-        }
-      },
-      "confusion_matrix": {
-        "labels": [
-          "Normal",
-          "DoS",
-          "Probe",
-          "R2L",
-          "U2R"
-        ],
-        "matrix": [
-          [
-            9427,
-            75,
-            205,
-            2,
-            2
-          ],
-          [
-            1185,
-            6162,
-            111,
-            0,
-            0
-          ],
-          [
-            722,
-            163,
-            1536,
-            0,
-            0
-          ],
-          [
-            2473,
-            0,
-            2,
-            275,
-            4
-          ],
-          [
-            169,
-            0,
-            17,
-            0,
-            14
-          ]
-        ]
-      },
-      "calibration_error": 0.2157
-    },
-    "lightgbm_calibrated": {
-      "accuracy": 0.7655,
-      "macro_f1": 0.5319,
-      "weighted_f1": 0.7297,
-      "false_positive_rate": 0.0277,
-      "attack_detection_rate": 0.6285,
-      "per_class": {
-        "Normal": {
-          "precision": 0.6645,
-          "recall": 0.9723,
-          "f1": 0.7894,
+          "precision": 0.6987,
+          "recall": 0.9713,
+          "f1": 0.8128,
           "support": 9711
         },
         "DoS": {
           "precision": 0.9636,
-          "recall": 0.8136,
-          "f1": 0.8823,
+          "recall": 0.8345,
+          "f1": 0.8944,
           "support": 7458
         },
         "Probe": {
-          "precision": 0.8404,
-          "recall": 0.6113,
-          "f1": 0.7078,
+          "precision": 0.8049,
+          "recall": 0.6799,
+          "f1": 0.7371,
           "support": 2421
         },
         "R2L": {
           "precision": 0.9922,
-          "recall": 0.093,
-          "f1": 0.17,
+          "recall": 0.1852,
+          "f1": 0.3121,
           "support": 2754
         },
         "U2R": {
-          "precision": 0.6667,
-          "recall": 0.06,
-          "f1": 0.1101,
+          "precision": 0.7037,
+          "recall": 0.095,
+          "f1": 0.1674,
           "support": 200
         }
       },
@@ -356,55 +283,296 @@
         ],
         "matrix": [
           [
-            9442,
+            9432,
+            69,
+            204,
+            3,
+            3
+          ],
+          [
+            1052,
+            6224,
+            182,
+            0,
+            0
+          ],
+          [
+            609,
+            166,
+            1646,
+            0,
+            0
+          ],
+          [
+            2233,
+            0,
+            6,
+            510,
+            5
+          ],
+          [
+            173,
+            0,
+            7,
+            1,
+            19
+          ]
+        ]
+      },
+      "calibration_error": 0.1764
+    },
+    "lightgbm_calibrated": {
+      "accuracy": 0.7708,
+      "macro_f1": 0.5375,
+      "weighted_f1": 0.7368,
+      "weighted_precision": 0.824,
+      "alert_precision": 0.9688,
+      "binary_accuracy": 0.7838,
+      "false_positive_rate": 0.0273,
+      "attack_detection_rate": 0.6408,
+      "per_class": {
+        "Normal": {
+          "precision": 0.672,
+          "recall": 0.9727,
+          "f1": 0.7949,
+          "support": 9711
+        },
+        "DoS": {
+          "precision": 0.9634,
+          "recall": 0.8221,
+          "f1": 0.8871,
+          "support": 7458
+        },
+        "Probe": {
+          "precision": 0.8228,
+          "recall": 0.6101,
+          "f1": 0.7007,
+          "support": 2421
+        },
+        "R2L": {
+          "precision": 0.9936,
+          "recall": 0.1129,
+          "f1": 0.2028,
+          "support": 2754
+        },
+        "U2R": {
+          "precision": 0.6875,
+          "recall": 0.055,
+          "f1": 0.1019,
+          "support": 200
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "Normal",
+          "DoS",
+          "Probe",
+          "R2L",
+          "U2R"
+        ],
+        "matrix": [
+          [
+            9446,
             67,
-            198,
+            194,
             2,
             2
           ],
           [
-            1326,
-            6068,
-            64,
+            1209,
+            6131,
+            118,
             0,
             0
           ],
           [
-            779,
-            162,
-            1480,
+            778,
+            166,
+            1477,
             0,
             0
           ],
           [
-            2492,
+            2436,
+            0,
+            4,
+            311,
+            3
+          ],
+          [
+            187,
             0,
             2,
-            256,
-            4
-          ],
-          [
-            171,
             0,
-            17,
-            0,
-            12
+            11
           ]
         ]
       },
-      "calibration_error": 0.2007
+      "calibration_error": 0.1974
     },
+    "lightgbm_threshold": {
+      "accuracy": 0.8276,
+      "macro_f1": 0.6456,
+      "weighted_f1": 0.8108,
+      "weighted_precision": 0.8496,
+      "alert_precision": 0.9655,
+      "binary_accuracy": 0.8633,
+      "false_positive_rate": 0.0372,
+      "attack_detection_rate": 0.788,
+      "per_class": {
+        "Normal": {
+          "precision": 0.7746,
+          "recall": 0.9628,
+          "f1": 0.8585,
+          "support": 9711
+        },
+        "DoS": {
+          "precision": 0.9576,
+          "recall": 0.8565,
+          "f1": 0.9042,
+          "support": 7458
+        },
+        "Probe": {
+          "precision": 0.7122,
+          "recall": 0.8455,
+          "f1": 0.7732,
+          "support": 2421
+        },
+        "R2L": {
+          "precision": 0.9656,
+          "recall": 0.3061,
+          "f1": 0.4648,
+          "support": 2754
+        },
+        "U2R": {
+          "precision": 0.5273,
+          "recall": 0.145,
+          "f1": 0.2275,
+          "support": 200
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "Normal",
+          "DoS",
+          "Probe",
+          "R2L",
+          "U2R"
+        ],
+        "matrix": [
+          [
+            9350,
+            93,
+            243,
+            17,
+            8
+          ],
+          [
+            576,
+            6388,
+            492,
+            2,
+            0
+          ],
+          [
+            182,
+            186,
+            2047,
+            6,
+            0
+          ],
+          [
+            1844,
+            4,
+            45,
+            843,
+            18
+          ],
+          [
+            119,
+            0,
+            47,
+            5,
+            29
+          ]
+        ]
+      },
+      "normal_margin_threshold": 2.9985,
+      "false_alarm_budget": 0.01
+    },
+    "threshold_sweep": [
+      {
+        "false_alarm_budget": 0.001,
+        "normal_margin_threshold": -0.4522,
+        "accuracy": 0.791,
+        "macro_f1": 0.5849,
+        "binary_accuracy": 0.8074,
+        "alert_precision": 0.9691,
+        "false_positive_rate": 0.0288,
+        "attack_detection_rate": 0.6834
+      },
+      {
+        "false_alarm_budget": 0.0025,
+        "normal_margin_threshold": 1.0674,
+        "accuracy": 0.8106,
+        "macro_f1": 0.6189,
+        "binary_accuracy": 0.8309,
+        "alert_precision": 0.9681,
+        "false_positive_rate": 0.0316,
+        "attack_detection_rate": 0.7268
+      },
+      {
+        "false_alarm_budget": 0.005,
+        "normal_margin_threshold": 1.9148,
+        "accuracy": 0.8213,
+        "macro_f1": 0.6343,
+        "binary_accuracy": 0.8447,
+        "alert_precision": 0.9673,
+        "false_positive_rate": 0.0337,
+        "attack_detection_rate": 0.7527
+      },
+      {
+        "false_alarm_budget": 0.01,
+        "normal_margin_threshold": 2.9985,
+        "accuracy": 0.8276,
+        "macro_f1": 0.6456,
+        "binary_accuracy": 0.8633,
+        "alert_precision": 0.9655,
+        "false_positive_rate": 0.0372,
+        "attack_detection_rate": 0.788
+      },
+      {
+        "false_alarm_budget": 0.02,
+        "normal_margin_threshold": 4.0881,
+        "accuracy": 0.8389,
+        "macro_f1": 0.6622,
+        "binary_accuracy": 0.8987,
+        "alert_precision": 0.9626,
+        "false_positive_rate": 0.0439,
+        "attack_detection_rate": 0.8553
+      },
+      {
+        "false_alarm_budget": 0.03,
+        "normal_margin_threshold": 4.6893,
+        "accuracy": 0.8347,
+        "macro_f1": 0.6685,
+        "binary_accuracy": 0.9072,
+        "alert_precision": 0.9373,
+        "false_positive_rate": 0.0793,
+        "attack_detection_rate": 0.897
+      }
+    ],
     "anomaly_detector": {
       "trained_on": "53,874 normal connections from the training data",
       "normal_flagged_rate": 0.0127,
       "attacks_flagged_rate": 0.5584,
-      "attacks_missed_by_classifier": 4549,
-      "of_those_caught_by_anomaly_detector": 1029
+      "attacks_missed_by_classifier": 2721,
+      "of_those_caught_by_anomaly_detector": 282
     },
     "combined_alerting": {
       "note": "An alert is raised when the classifier says \"attack\" OR the anomaly detector says \"unusual\".",
-      "attack_detection_rate": 0.7257,
-      "false_positive_rate": 0.0315
+      "attack_detection_rate": 0.8099,
+      "false_positive_rate": 0.0388
     }
   }
 }
