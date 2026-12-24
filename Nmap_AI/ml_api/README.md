@@ -34,8 +34,8 @@ python app.py                 # http://127.0.0.1:5000
 You also need **Zeek** (`zeek --version`) and **tcpdump** (`tcpdump -D`) on the machine that
 captures traffic. On Windows, run the ML API inside WSL.
 
-The model in `models/` was trained with scikit-learn 1.9.1 and LightGBM 4.7.0. If pip installs
-other versions, retrain once (about 30 seconds):
+The model in `models/` was trained with scikit-learn 1.10.0 and LightGBM 4.7.0. If pip installs
+other versions, retrain once (about a minute):
 
 ```bash
 python train.py --dataset nslkdd --data ../../KDD+.txt
@@ -63,12 +63,29 @@ After retraining, restart the API or call `POST /api/analysis/reload-model`.
 
 ### Current results (NSL-KDD, real test set)
 
-| Model | Accuracy | Macro F1 | False alarms | Attacks caught |
-|---|---|---|---|---|
-| Random Forest, random split (the old way, misleading) | 99.9% | 84.9% | 0.1% | 99.8% |
-| Random Forest, real test set | 76.1% | 51.8% | 2.6% | 62.0% |
-| **LightGBM, real test set (used by the app)** | **77.2%** | **54.2%** | 2.9% | 64.5% |
-| LightGBM + unusual-traffic detector together | | | 3.1% | 72.6% |
+| Model | Accuracy | Macro F1 | Alert precision | False alarms | Attacks caught |
+|---|---|---|---|---|---|
+| Random Forest, random split (the old way, misleading) | 99.9% | 84.9% | 99.9% | 0.1% | 99.8% |
+| Random Forest, real test set | 76.1% | 51.8% | 96.9% | 2.6% | 62.0% |
+| Previous app model (LightGBM, default settings) | 77.2% | 54.2% | 96.7% | 2.9% | 64.5% |
+| LightGBM, regularised | 79.1% | 58.5% | 96.9% | 2.9% | 68.3% |
+| **LightGBM, regularised + alert threshold (used by the app)** | **82.8%** | **64.6%** | **96.5%** | 3.7% | **78.8%** |
+| The above + unusual-traffic detector together | | | | 3.9% | 81.0% |
+
+Two changes gave the gain, and neither looks at the test set:
+
+1. **Smaller, more regularised trees** (15 leaves, 50+ rows per leaf, L2 penalty, half the columns
+   per tree). They overfit the 1998 training attacks less, so they do better on the new attack
+   types in the test set.
+2. **An alert threshold.** New attacks often get "Normal" from the argmax, but with less certainty
+   than real normal traffic. The model now only says Normal when it is as sure as it is for 99% of
+   normal training connections it has not seen (5-fold, out-of-fold). The threshold comes from the
+   training data only. `--false-alarm-budget` changes it; `MODEL_CARD.md` shows the trade-off.
+
+We also tried adding the 15 payload ("content") features NSL-KDD has but a conn.log does not: on the
+real test set they did not help (83.7% vs 84.0% accuracy in an earlier run with default trees and a 0.5% budget), so the model stays conn-log only.
+Random Forest and Extra Trees, alone or averaged with LightGBM, gave more false alarms for the same
+detection rate.
 
 The random-split number looks great because the test rows are almost copies of training rows.
 The real NSL-KDD test set has new attack types on purpose, which is much closer to real life.

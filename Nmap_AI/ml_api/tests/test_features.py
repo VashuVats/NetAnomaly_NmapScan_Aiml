@@ -13,7 +13,7 @@ from make_sample_conn import write as write_sample  # noqa: E402
 
 @pytest.mark.parametrize('proto,resp_port,orig_port,zeek,expected', [
     ('tcp', 80, 5000, 'http', 'http'),
-    ('tcp', 443, 5000, 'ssl', 'http_443'),
+    ('tcp', 443, 5000, 'ssl', 'http'),  # see the HTTPS note in features.py
     ('tcp', 6001, 5000, '-', 'X11'),
     ('udp', 53, 5000, 'dns', 'domain_u'),
     ('tcp', 53, 5000, 'dns', 'domain'),

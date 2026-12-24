@@ -99,14 +99,17 @@ TCP_PORT_SERVICES = {
     113: 'auth', 117: 'uucp_path', 119: 'nntp', 137: 'netbios_ns',
     138: 'netbios_dgm', 139: 'netbios_ssn', 143: 'imap4', 150: 'sql_net',
     175: 'vmnet', 179: 'bgp', 194: 'IRC', 210: 'Z39_50', 389: 'ldap',
-    443: 'http_443', 512: 'exec', 513: 'login', 514: 'shell', 515: 'printer',
+    443: 'http', 512: 'exec', 513: 'login', 514: 'shell', 515: 'printer',
     520: 'efs', 530: 'courier', 540: 'uucp', 543: 'klogin', 544: 'kshell',
     2784: 'http_2784', 5190: 'aol', 8000: 'http', 8008: 'http', 8080: 'http',
     8001: 'http_8001', 6667: 'IRC',
 }
+# HTTPS (port 443 / Zeek 'ssl') is scored as 'http'. In NSL-KDD (1998) the 'http_443' service
+# only ever appears in attack rows, so mapping today's HTTPS to it would make every normal
+# HTTPS connection look like an attack. At the connection level HTTPS behaves like HTTP.
 UDP_PORT_SERVICES = {53: 'domain_u', 69: 'tftp_u', 123: 'ntp_u'}
 ZEEK_SERVICE_TO_KDD = {
-    'http': 'http', 'ssl': 'http_443', 'ftp': 'ftp', 'ftp-data': 'ftp_data',
+    'http': 'http', 'ssl': 'http', 'ftp': 'ftp', 'ftp-data': 'ftp_data',
     'ssh': 'ssh', 'smtp': 'smtp', 'pop3': 'pop_3', 'imap': 'imap4', 'irc': 'IRC',
     'ldap': 'ldap', 'telnet': 'telnet', 'finger': 'finger', 'ntp': 'ntp_u',
     'tftp': 'tftp_u', 'sunrpc': 'sunrpc', 'netbios-ns': 'netbios_ns',
