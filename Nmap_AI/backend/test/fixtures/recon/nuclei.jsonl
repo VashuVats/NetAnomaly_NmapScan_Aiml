@@ -1,0 +1,2 @@
+{"template-id":"apache-version-detect","info":{"name":"Apache Detection","severity":"info"},"host":"http://scanme.example:80","matched-at":"http://scanme.example:80","ip":"45.33.32.156","port":"80"}
+{"template-id":"CVE-2021-41773","info":{"name":"Apache 2.4.49 - Path Traversal","severity":"high","classification":{"cve-id":["cve-2021-41773"]}},"host":"http://scanme.example:80","matched-at":"http://scanme.example:80/cgi-bin/.%2e/etc/passwd","ip":"45.33.32.156","port":"80"}

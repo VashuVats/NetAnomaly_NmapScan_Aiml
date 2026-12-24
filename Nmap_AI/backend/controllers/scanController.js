@@ -5,12 +5,20 @@ const path = require('path');
 const crypto = require('crypto');
 const { isValidTarget } = require('../utils/validator');
 const { parseNmapXml } = require('../utils/nmapXml');
+const { runMultiScan, availableTools } = require('../recon/pipeline');
 
 // Map scan type -> args. -sV (service versions) is what makes CVE lookups possible.
 const scanOptions = {
   basic: ['-F', '-sV', '--version-light', '-T4'],      // top 100 ports, quick version check
   aggressive: ['-A', '-T4'],                          // versions, OS, default scripts, traceroute
   passive: ['-sS', '-T3', '-Pn'],                     // stealthy SYN scan, no versions (needs root)
+};
+// "multi" runs naabu + RustScan + masscan + nmap + httpx (+ nuclei) + Shodan and merges the results
+const SCAN_TYPES = [...Object.keys(scanOptions), 'multi'];
+
+/** GET /api/scan/tools  which recon tools are installed on this machine */
+exports.listTools = (req, res) => {
+  res.json({ tools: availableTools() });
 };
 
 exports.runScan = async (req, res) => {
@@ -24,10 +32,10 @@ exports.runScan = async (req, res) => {
     });
   }
   
-  if (!scanType || !scanOptions[scanType]) {
+  if (!scanType || !SCAN_TYPES.includes(scanType)) {
     return res.status(400).json({ 
       error: 'Invalid scan type.',
-      validTypes: Object.keys(scanOptions)
+      validTypes: SCAN_TYPES
     });
   }
 
@@ -37,6 +45,8 @@ exports.runScan = async (req, res) => {
       error: 'Scanning private networks is not allowed in production' 
     });
   }
+
+  if (scanType === 'multi') return runMulti(req, res, target.trim());
 
   try {
     console.log(`Starting ${scanType} scan for target: ${target}`);
@@ -73,6 +83,33 @@ exports.runScan = async (req, res) => {
     });
   }
 };
+
+async function runMulti(req, res, target) {
+  const { ports, vuln, shodanQuery } = req.body;
+  if (shodanQuery != null && (typeof shodanQuery !== 'string' || shodanQuery.length > 300)) {
+    return res.status(400).json({ error: 'shodanQuery must be text of at most 300 characters' });
+  }
+  try {
+    console.log(`Starting multi-tool scan for target: ${target}`);
+    const result = await runMultiScan(target, {
+      ports: ports === 'full' ? 'full' : 'top',
+      vuln: vuln === true,
+      shodanQuery: shodanQuery ? shodanQuery.trim() : undefined,
+    });
+    console.log(`Multi-tool scan completed for target: ${target} (${result.stats.summary})`);
+    return res.json({
+      scanOutput: result.scanOutput,
+      hosts: result.hosts,
+      stats: result.stats,
+      target,
+      scanType: 'multi',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error(`Multi-tool scan failed for target ${target}:`, err.message);
+    return res.status(500).json({ error: 'Scan failed', details: err.message, toolRuns: err.toolRuns, target, scanType: 'multi' });
+  }
+}
 
 // Helper: run nmap with spawn
 function runNmap(args) {

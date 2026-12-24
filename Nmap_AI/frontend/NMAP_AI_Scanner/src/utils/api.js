@@ -20,8 +20,10 @@ async function request(path, { method = 'GET', body, asBlob = false } = {}) {
   return asBlob ? res.blob() : res.json();
 }
 
-export const apiStartScan = ({ target, scanType }) =>
-  request('/api/scan', { method: 'POST', body: { target, scanType } });
+export const apiStartScan = ({ target, scanType, options = {} }) =>
+  request('/api/scan', { method: 'POST', body: { target, scanType, ...options } });
+
+export const apiScanTools = () => request('/api/scan/tools');
 
 export const apiEnrich = ({ hosts }) =>
   request('/api/intel/enrich', { method: 'POST', body: { hosts } });

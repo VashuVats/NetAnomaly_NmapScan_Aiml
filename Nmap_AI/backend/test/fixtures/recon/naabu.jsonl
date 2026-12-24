@@ -1,0 +1,4 @@
+[INF] Running CONNECT scan
+{"host":"scanme.example","ip":"45.33.32.156","port":22,"protocol":"tcp","tls":false}
+{"host":"scanme.example","ip":"45.33.32.156","port":80,"protocol":"tcp","tls":false}
+{"host":"scanme.example","ip":"45.33.32.156","port":{"Port":9929,"Protocol":0,"TLS":false}}
