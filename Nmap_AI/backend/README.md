@@ -82,6 +82,7 @@ POST /api/scan
 - `basic`: top 100 ports with a quick version check (`-F -sV --version-light -T4`)
 - `aggressive`: versions, OS detection, default scripts (`-A -T4`)
 - `passive`: stealth SYN scan, no versions (`-sS -T3 -Pn`, needs root)
+- `multi`: naabu + RustScan + masscan + nmap + httpx (+ nuclei) + Shodan, merged and de-duplicated. Optional body fields: `ports` (`top` or `full`), `vuln` (`true` runs nuclei), `shodanQuery`. See [recon/README.md](recon/README.md).
 
 **Returns** the normal nmap text in `scanOutput`, plus `hosts` (parsed from nmap's XML output:
 address, hostnames, and for each port the state, service, product, version and CPEs) and `stats`.

@@ -15,11 +15,11 @@ export function useScanAPI() {
     }
   }, [actions]);
 
-  const startScan = useCallback(async (target, scanType) => {
+  const startScan = useCallback(async (target, scanType, options) => {
     actions.startScan(target, scanType);
     let result;
     try {
-      result = await apiStartScan({ target, scanType });
+      result = await apiStartScan({ target, scanType, options });
       actions.scanSuccess(result);
     } catch (error) {
       actions.scanError(error.message);

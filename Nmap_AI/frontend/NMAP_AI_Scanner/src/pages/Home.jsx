@@ -2,6 +2,7 @@ import React from 'react';
 import ScanForm from '../components/ScanForm';
 import HostTable from '../components/HostTable';
 import ResultPanel from '../components/ResultPanel';
+import ToolRuns from '../components/ToolRuns';
 import AISummary from '../components/AISummary';
 import DownloadButton from '../components/DownloadButton';
 import { Button, Notice, Spinner } from '../components/ui';
@@ -41,7 +42,7 @@ export default function Home() {
         <p className="mt-1 text-muted">Find open ports, the software behind them, and which known vulnerabilities apply.</p>
       </div>
 
-      <ScanForm onStartScan={({ target, scanType }) => startScan(target, scanType)} isLoading={state.isScanning} />
+      <ScanForm onStartScan={({ target, scanType, options }) => startScan(target, scanType, options)} isLoading={state.isScanning} />
 
       {state.scanError && <Notice tone="critical">Scan failed: {state.scanError}</Notice>}
 
@@ -72,6 +73,7 @@ export default function Home() {
                   <ul className="list-disc pl-4">{state.intel.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
                 </Notice>
               )}
+              {state.stats?.engine === 'multi' && <ToolRuns stats={state.stats} />}
               <HostTable hosts={state.hosts} intel={state.intel} isEnriching={state.isEnriching} />
               <ResultPanel scanOutput={state.scanOutput} stats={state.stats} />
             </div>

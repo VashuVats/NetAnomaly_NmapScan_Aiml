@@ -50,6 +50,6 @@ exports.sanitizeInput = (input) => {
 };
 
 exports.validateScanType = (scanType) => {
-  const validTypes = ['basic', 'aggressive', 'passive'];
+  const validTypes = ['basic', 'aggressive', 'passive', 'multi'];
   return validTypes.includes(scanType);
 };

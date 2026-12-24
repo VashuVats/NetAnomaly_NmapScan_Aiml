@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-24T10:00:00Z","port":"80","url":"http://scanme.example:80","input":"scanme.example:80","title":"Go ahead and ScanMe!","scheme":"http","webserver":"Apache/2.4.7 (Ubuntu)","host":"45.33.32.156","status_code":200,"tech":["Apache HTTP Server:2.4.7","Ubuntu"],"a":["45.33.32.156"]}

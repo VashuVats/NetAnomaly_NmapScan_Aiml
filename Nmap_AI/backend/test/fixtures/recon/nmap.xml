@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<nmaprun scanner="nmap" args="nmap -sV -p 22,80,9929,31337 45.33.32.156" version="7.94">
+<host><status state="up"/><address addr="45.33.32.156" addrtype="ipv4"/>
+<hostnames><hostname name="scanme.example" type="PTR"/></hostnames>
+<ports>
+<port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="6.6.1p1" extrainfo="Ubuntu 2ubuntu2.13"><cpe>cpe:/a:openbsd:openssh:6.6.1p1</cpe></service></port>
+<port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Apache httpd" version="2.4.7"><cpe>cpe:/a:apache:http_server:2.4.7</cpe></service></port>
+<port protocol="tcp" portid="9929"><state state="open"/><service name="nping-echo"/></port>
+<port protocol="tcp" portid="31337"><state state="filtered"/><service name="Elite"/></port>
+</ports></host>
+<runstats><finished elapsed="9.1" summary="done"/><hosts up="1" down="0"/></runstats>
+</nmaprun>
